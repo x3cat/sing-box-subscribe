@@ -3,79 +3,147 @@
     "level": "info",
     "timestamp": true
   },
+  "experimental": {
+    "cache_file": {
+      "enabled": true,
+      "store_dns": true
+    }
+  },
+  "services": [
+    {
+      "type": "api",
+      "listen": "127.0.0.1",
+      "listen_port": 9999,
+      "secret": "",
+      "dashboard": {
+        "enabled": true,
+        "path": "dashboard",
+        "download_url": "https://github.com/SagerNet/sing-box-dashboard/archive/refs/heads/gh-pages.zip",
+        "http_client": "RuleSet_Download",
+        "update_interval": "1d"
+      }
+    }
+  ],
   "http_clients": [
     {
-      "tag": "proxy-http-client",
+      "tag": "RuleSet_Download",
+      "version": 2,
       "detour": "Proxy_Auto"
     }
   ],
-  "experimental": {
-    "clash_api": {
-      "external_controller": "0.0.0.0:9090",
-      "external_ui": "ui",
-      "secret": "",
-      "default_mode": "rule"
-    },
-    "cache_file": {
-      "enabled": true
-    }
-  },
   "dns": {
     "servers": [
+      {
+        "tag": "hosts_fix",
+        "type": "hosts",
+        "predefined": {
+          "cloudflare-dns.com": ["104.16.248.249", "104.16.249.249"],
+          "dns.alidns.com": ["223.5.5.5", "223.6.6.6"],
+          "doh.pub": ["1.12.12.21", "120.53.53.53"]
+        }
+      },
       {
         "tag": "Local_DNS",
         "type": "local"
       },
       {
-        "tag": "Tencent_DNS",
+        "tag": "Cloudflare_DoH",
+        "type": "https",
+        "server": "cloudflare-dns.com",
+        "detour": "Proxy_Auto",
+        "domain_resolver": "hosts_fix"
+      },
+      {
+        "tag": "Ali_UDP",
+        "type": "udp",
+        "server": "223.5.5.5"
+      },
+      {
+        "tag": "Tencent_UDP",
         "type": "udp",
         "server": "119.29.29.29"
-      },
-      {
-        "tag": "Tencent_DoT",
-        "type": "tls",
-        "server": "dot.pub",
-        "domain_resolver": "Tencent_DNS"
-      },
-      {
-        "tag": "Cloudflare_DoT",
-        "type": "tls",
-        "server": "1.1.1.1",
-        "detour": "Proxy_Auto"
       }
     ],
-    "final": "Cloudflare_DoT",
     "rules": [
       {
+        "rule_set": "geosite_category-ads",
+        "action": "predefined",
+        "rcode": "NXDOMAIN"
+      },
+      {
         "clash_mode": "direct",
-        "server": "Tencent_DoT"
+        "server": "Ali_UDP"
       },
       {
         "clash_mode": "global",
-        "server": "Cloudflare_DoT"
+        "server": "Cloudflare_DoH"
       },
       {
-        "rule_set": ["geosite_cn"],
-        "server": "Tencent_DoT"
+        "domain_suffix": [
+          "localhost",
+          "home.lan",
+          "local",
+          "myzama.net"
+        ],
+        "server": "Local_DNS"
       },
       {
-        "rule_set": ["geosite_geolocation-!cn"],
-        "server": "Cloudflare_DoT"
+        "rule_set": "geosite_cn",
+        "query_type": ["A", "AAAA"],
+        "action": "evaluate",
+        "server": "Ali_UDP",
+        "tag": "ali-response",
+        "timeout": "3s"
+      },
+      {
+        "rule_set": "geosite_cn",
+        "query_type": ["A", "AAAA"],
+        "action": "evaluate",
+        "server": "Tencent_UDP",
+        "tag": "tx-response",
+        "timeout": "3s"
+      },
+      {
+        "rule_set": "geosite_cn",
+        "query_type": ["A", "AAAA"],
+        "match_response": "ali-response",
+        "ip_accept_any": true,
+        "action": "respond",
+        "race": true
+      },
+      {
+        "rule_set": "geosite_cn",
+        "query_type": ["A", "AAAA"],
+        "match_response": "tx-response",
+        "ip_accept_any": true,
+        "action": "respond",
+        "race": true
+      },
+      {
+        "rule_set": "geosite_cn",
+        "server": "Ali_UDP"
+      },
+      {
+        "rule_set": "geosite_geolocation-!cn",
+        "server": "Cloudflare_DoH"
       }
-    ]
+    ],
+    "optimistic": true,
+    "strategy": "prefer_ipv4",
+    "final": "Cloudflare_DoH"
   },
   "inbounds": [
-    {
-      "tag": "mixed-in",
-      "type": "mixed",
-      "listen": "::",
-      "listen_port": 2080
-    },
     {
       "tag": "port-2081-in",
       "type": "mixed",
       "listen": "::",
       "listen_port": 2081
+    },
+    {
+      "tag": "mixed-in",
+      "type": "mixed",
+      "listen": "::",
+      "listen_port": 2080
     }
   ],
   "outbounds": [
@@ -100,34 +168,26 @@
     {
       "tag": "Proxy_Auto",
       "type": "urltest",
-      "outbounds": [
-        "{all}"
-      ],
+      "outbounds": ["{all}"],
       "filter": [
         {
           "action": "exclude",
-          "keywords": [
-            "剩余|流量|raffic|有效|时间|到期|xpire|地址|网址|官网|自动|最优|最快"
-          ]
+          "keywords": ["剩余|流量|raffic|有效|时间|到期|xpire|地址|网址|官网|自动|最优|最快"]
         }
       ],
       "url": "https://www.gstatic.com/generate_204",
-      "interval": "5m",
+      "interval": "10m",
       "tolerance": 50,
       "interrupt_exist_connections": false
     },
     {
       "tag": "Proxy",
       "type": "selector",
-      "outbounds": [
-        "{all}"
-      ],
+      "outbounds": ["{all}"],
       "filter": [
         {
           "action": "exclude",
-          "keywords": [
-            "剩余|流量|raffic|有效|时间|到期|xpire|地址|网址|官网|自动|最优|最快"
-          ]
+          "keywords": ["剩余|流量|raffic|有效|时间|到期|xpire|地址|网址|官网|自动|最优|最快"]
         }
       ],
       "interrupt_exist_connections": false
@@ -135,15 +195,11 @@
     {
       "tag": "Proxy_HK",
       "type": "selector",
-      "outbounds": [
-        "{all}"
-      ],
+      "outbounds": ["{all}"],
       "filter": [
         {
           "action": "include",
-          "keywords": [
-            "🇭🇰|香港|HK|Hong Kong"
-          ]
+          "keywords": ["🇭🇰|香港|HK|Hong Kong"]
         }
       ],
       "interrupt_exist_connections": false
@@ -186,6 +242,7 @@
       "tag": "Apple",
       "type": "selector",
       "outbounds": [
+        "Direct",
         "Default_Outbound",
         "Proxy",
         "Proxy_HK",
@@ -194,8 +251,7 @@
         "US_Auto",
         "JP_Auto",
         "KR_Auto",
-        "TW_Auto",
-        "Direct"
+        "TW_Auto"
       ],
       "default": "Direct",
       "interrupt_exist_connections": false
@@ -296,114 +352,90 @@
     {
       "tag": "HK_Auto",
       "type": "urltest",
-      "outbounds": [
-        "{all}"
-      ],
+      "outbounds": ["{all}"],
       "filter": [
         {
           "action": "include",
-          "keywords": [
-            "🇭🇰|香港|HK|Hong Kong"
-          ]
+          "keywords": ["🇭🇰|香港|HK|Hong Kong"]
         }
       ],
-      "url": "https://cp.cloudflare.com/generate_204",
-      "interval": "5m",
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "10m",
       "tolerance": 50,
       "interrupt_exist_connections": false
     },
     {
       "tag": "SG_Auto",
       "type": "urltest",
-      "outbounds": [
-        "{all}"
-      ],
+      "outbounds": ["{all}"],
       "filter": [
         {
           "action": "include",
-          "keywords": [
-            "🇸🇬|新加坡|SG|Singapore"
-          ]
+          "keywords": ["🇸🇬|新加坡|SG|Singapore"]
         }
       ],
-      "url": "https://cp.cloudflare.com/generate_204",
-      "interval": "5m",
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "10m",
       "tolerance": 50,
       "interrupt_exist_connections": false
     },
     {
       "tag": "US_Auto",
       "type": "urltest",
-      "outbounds": [
-        "{all}"
-      ],
+      "outbounds": ["{all}"],
       "filter": [
         {
           "action": "include",
-          "keywords": [
-            "🇺🇸|美国|US|USA|United States"
-          ]
+          "keywords": ["🇺🇸|美国|US|USA|United States"]
         }
       ],
-      "url": "https://cp.cloudflare.com/generate_204",
-      "interval": "5m",
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "10m",
       "tolerance": 50,
       "interrupt_exist_connections": false
     },
     {
       "tag": "JP_Auto",
       "type": "urltest",
-      "outbounds": [
-        "{all}"
-      ],
+      "outbounds": ["{all}"],
       "filter": [
         {
           "action": "include",
-          "keywords": [
-            "🇯🇵|日本|JP|Japan"
-          ]
+          "keywords": ["🇯🇵|日本|JP|Japan"]
         }
       ],
-      "url": "https://cp.cloudflare.com/generate_204",
-      "interval": "5m",
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "10m",
       "tolerance": 50,
       "interrupt_exist_connections": false
     },
     {
       "tag": "KR_Auto",
       "type": "urltest",
-      "outbounds": [
-        "{all}"
-      ],
+      "outbounds": ["{all}"],
       "filter": [
         {
           "action": "include",
-          "keywords": [
-            "🇰🇷|韩国|KR|South Korea"
-          ]
+          "keywords": ["🇰🇷|韩国|KR|South Korea"]
         }
       ],
-      "url": "https://cp.cloudflare.com/generate_204",
-      "interval": "5m",
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "10m",
       "tolerance": 50,
       "interrupt_exist_connections": false
     },
     {
       "tag": "TW_Auto",
       "type": "urltest",
-      "outbounds": [
-        "{all}"
-      ],
+      "outbounds": ["{all}"],
       "filter": [
         {
           "action": "include",
-          "keywords": [
-            "🇹🇼|台湾|TW|Taiwan"
-          ]
+          "keywords": ["🇹🇼|台湾|TW|Taiwan"]
         }
       ],
-      "url": "https://cp.cloudflare.com/generate_204",
-      "interval": "5m",
+      "url": "https://www.gstatic.com/generate_204",
+      "interval": "10m",
       "tolerance": 50,
       "interrupt_exist_connections": false
     },
@@ -423,55 +455,40 @@
     }
   ],
   "route": {
-    "default_http_client": "proxy-http-client",
     "auto_detect_interface": true,
-    "final": "Default_Outbound",
+    "default_http_client": "RuleSet_Download",
     "default_domain_resolver": {
-      "server": "Local_DNS",
+      "server": "Ali_UDP",
       "rewrite_ttl": 60
     },
+    "final": "No_Match",
     "rules": [
       {
         "action": "sniff"
       },
       {
-        "protocol": "dns",
-        "action": "hijack-dns"
-      },
-      {
         "type": "logical",
         "mode": "or",
         "rules": [
-          {
-            "domain": [
-              "localhost",
-              "*.localhost",
-              "*.home.lan",
-              "local"
-            ]
-          },
-          {
-            "ip_cidr": [
-              "127.0.0.0/8",
-              "::1/128"
-            ]
-          }
+          { "port": 53 },
+          { "protocol": "dns" }
         ],
-        "outbound": "Direct"
+        "action": "hijack-dns"
       },
       {
         "ip_is_private": true,
         "outbound": "Direct"
       },
       {
-        "rule_set": "geosite_category-ads",
-        "action": "reject",
-        "method": "drop"
-      },
-      {
-        "protocol": "quic",
-        "action": "reject",
-        "method": "drop"
+        "domain_suffix": [
+          "localhost",
+          "home.lan",
+          "local",
+          "hk.myzama.net",
+          "sg.myzama.net",
+          "us.myzama.net"
+        ],
+        "outbound": "Direct"
       },
       {
         "clash_mode": "direct",
@@ -482,27 +499,30 @@
         "outbound": "Default_Outbound"
       },
       {
-        "domain_suffix": [
-          ".hk.myzama.net",
-          ".sg.myzama.net",
-          ".us.myzama.net"
-        ],
-        "outbound": "Direct"
+        "rule_set": "geosite_category-ads",
+        "action": "reject"
+      },
+      {
+        "protocol": "quic",
+        "action": "reject"
       },
       {
         "protocol": "bittorrent",
         "outbound": "Direct"
       },
       {
-        "inbound": [
-          "port-2081-in"
-        ],
+        "inbound": ["port-2081-in"],
         "outbound": "Proxy_HK"
       },
       {
-        "rule_set": [
-          "geosite_category-ai-!cn"
+        "domain": [
+          "www.spotify.com",
+          "open.spotify.com"
         ],
+        "outbound": "Default_Outbound"
+      },
+      {
+        "rule_set": "geosite_category-ai-!cn",
         "outbound": "AI"
       },
       {
@@ -514,28 +534,20 @@
         "outbound": "Apple"
       },
       {
-        "rule_set": [
-          "geosite_youtube"
-        ],
+        "rule_set": "geosite_youtube",
         "outbound": "Youtube"
       },
       {
-        "rule_set": [
-          "geoip_google",
-          "geosite_google"
-        ],
+        "rule_set": "geosite_google",
         "outbound": "Google"
       },
       {
-        "rule_set": [
-          "geoip_telegram",
-          "geosite_telegram"
-        ],
+        "rule_set": "geosite_telegram",
         "outbound": "Default_Outbound"
       },
       {
         "rule_set": "geosite_microsoft@cn",
-        "outbound": "Direct"
+        "outbound": "CN_Sites"
       },
       {
         "rule_set": "geosite_microsoft",
@@ -546,11 +558,7 @@
         "outbound": "Spotify"
       },
       {
-        "rule_set": "geoip_hk",
-        "outbound": "HK_Sites"
-      },
-      {
-        "domain_suffix": ".hk",
+        "domain_suffix": "hk",
         "outbound": "HK_Sites"
       },
       {
@@ -558,10 +566,26 @@
         "outbound": "Default_Outbound"
       },
       {
-        "rule_set": [
-          "geoip_cn",
-          "geosite_cn"
-        ],
+        "rule_set": "geosite_cn",
+        "outbound": "CN_Sites"
+      },
+      {
+        "action": "resolve"
+      },
+      {
+        "rule_set": "geoip_google",
+        "outbound": "Google"
+      },
+      {
+        "rule_set": "geoip_telegram",
+        "outbound": "Default_Outbound"
+      },
+      {
+        "rule_set": "geoip_hk",
+        "outbound": "HK_Sites"
+      },
+      {
+        "rule_set": "geoip_cn",
         "outbound": "CN_Sites"
       }
     ],
@@ -581,20 +605,6 @@
         "update_interval": "3d"
       },
       {
-        "tag": "geoip_hk",
-        "type": "remote",
-        "format": "binary",
-        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geoip/hk.srs",
-        "update_interval": "3d"
-      },
-      {
-        "tag": "geoip_google",
-        "type": "remote",
-        "format": "binary",
-        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geoip/google.srs",
-        "update_interval": "3d"
-      },
-      {
         "tag": "geosite_youtube",
         "type": "remote",
         "format": "binary",
@@ -606,13 +616,6 @@
         "type": "remote",
         "format": "binary",
         "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geosite/google.srs",
-        "update_interval": "3d"
-      },
-      {
-        "tag": "geoip_telegram",
-        "type": "remote",
-        "format": "binary",
-        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geoip/telegram.srs",
         "update_interval": "3d"
       },
       {
@@ -665,17 +668,38 @@
         "update_interval": "3d"
       },
       {
-        "tag": "geoip_cn",
-        "type": "remote",
-        "format": "binary",
-        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geoip/cn.srs",
-        "update_interval": "3d"
-      },
-      {
         "tag": "geosite_cn",
         "type": "remote",
         "format": "binary",
         "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geosite/cn.srs",
+        "update_interval": "3d"
+      },
+      {
+        "tag": "geoip_google",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geoip/google.srs",
+        "update_interval": "3d"
+      },
+      {
+        "tag": "geoip_telegram",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geoip/telegram.srs",
+        "update_interval": "3d"
+      },
+      {
+        "tag": "geoip_hk",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geoip/hk.srs",
+        "update_interval": "3d"
+      },
+      {
+        "tag": "geoip_cn",
+        "type": "remote",
+        "format": "binary",
+        "url": "https://raw.githubusercontent.com/MetaCubeX/meta-rules-dat/refs/heads/sing/geo/geoip/cn.srs",
         "update_interval": "3d"
       }
     ]
